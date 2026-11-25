@@ -127,6 +127,31 @@
                             </div>
                         </div>
                     </div>
+                    <h2>National Identification Authority</h2>
+                    <div class="row mt16 o_settings_container">
+                        <div class="col-12 col-lg-6 o_setting_box">
+                            <div class="o_setting_right_pane">
+                                <span class="o_form_label">Selfie Verification API Credentials</span>
+                                <div class="text-muted">
+                                    Configure your National Identification Authority (NIA) Selfie Verification API credentials
+                                </div>
+                                <div class="content-group">
+                                    <div class="row mt16">
+                                        <label class="col-lg-4 o_light_label" for="nia_merchant_key">Merchant Key</label>
+                                        <div class="col-lg-8">
+                                            <field name="nia_merchant_key" password="true"/>
+                                        </div>
+                                    </div>
+                                    <div class="row mt16">
+                                        <label class="col-lg-4 o_light_label" for="nia_base_url">Base URL</label>
+                                        <div class="col-lg-8">
+                                            <field name="nia_base_url"/>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
                     <h2>Oppo Configuration</h2>
                     <div class="row mt16 o_settings_container">
                         <div class="col-12 col-lg-6 o_setting_box">

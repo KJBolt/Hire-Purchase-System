@@ -13,5 +13,6 @@ from . import payment_plan
 from . import sales_agent_imei_capture
 from . import stock_lot_inherit
 from . import imei_selfie_wizard
+from . import nia_verification_wizard
 
 # from . import settings_inherit

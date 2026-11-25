@@ -21,3 +21,4 @@ access_res_users_customer_care,res.users.customer_care,model_res_users,gobtechno
 
 
 
+access_nia_verification_wizard,nia.verification.wizard,model_nia_verification_wizard,base.group_user,1,1,1,1

@@ -413,6 +413,7 @@ class Repayment(models.Model):
     
     # client_reference = fields.Char(string='Client Reference')
     customer_name = fields.Many2one('res.partner', string='Customer Name', required=True)
+    nia_pin_number = fields.Char(string='Ghana Card Number', required=False)
     gps_location = fields.Char(string='GPS Location', required=True)
     payment_lines = fields.One2many(
         'repayment.payment.line',  # Related model
@@ -525,9 +526,30 @@ class Repayment(models.Model):
     # Relevant documents fields
     customer_ghana_card_front = fields.Binary(string='Customer Ghana Card Front', attachment=True, help="Upload Front Image", required=True)
     customer_ghana_card_back = fields.Binary(string='Customer Ghana Card Back', attachment=True, help="Upload Back Image", required=True)
-    customer_image = fields.Binary(string='Customer Image', attachment=True, help="Upload Customer Image", required=True)
+    customer_image = fields.Binary(string='Customer Image', attachment=True, help="Make sure the user's face is wide enough", required=True)
+
+    
     guarantor_ghana_card_front = fields.Binary(string='Guarantor Ghana Card Front', attachment=True, help="Upload Front Image", required=False)
     guarantor_ghana_card_back = fields.Binary(string='Guarantor Ghana Card Back', attachment=True, help="Upload Back Image", required=False)
+
+    # NIA Selfie Verification fields
+    nia_verification_type = fields.Selection([
+        ('kyc', 'KYC Verification'),
+        ('yes_no', 'Yes/No Verification'),
+    ], string='Verification Type', default='kyc')
+    nia_verification_status = fields.Selection([
+        ('not_verified', 'Not Verified'),
+        ('verified', 'Verified'),
+        ('failed', 'Failed'),
+        ('watchlist', 'Watchlist'),
+    ], string='Verification Status', default='not_verified', readonly=True)
+    nia_verified = fields.Boolean(string='Face Verified', readonly=True)
+    nia_verification_code = fields.Char(string='NIA Response Code', readonly=True)
+    nia_verification_message = fields.Text(string='NIA Response Message', readonly=True)
+    nia_transaction_guid = fields.Char(string='Transaction GUID', readonly=True)
+    nia_verification_response = fields.Text(string='NIA Response', readonly=True)
+    nia_verification_date = fields.Datetime(string='Verified On', readonly=True)
+
     mobile_money_statement = fields.Binary(string='Mobile Money Statement', attachment=True, help="Upload Statement", required=False)
     mobile_money_statement_filename = fields.Char(string='Statement Filename', compute='_compute_mobile_money_statement_filename', store=True)
     utility_bill = fields.Binary(string='Utility Bill', attachment=True, help="Upload Utility Bill", required=False)
@@ -689,6 +711,147 @@ class Repayment(models.Model):
                 ('res_field', '=', 'utility_bill')
             ], limit=1)
             record.utility_bill_filename = attachment.name if attachment else False
+
+    def _prepare_nia_verification_image(self):
+        """Convert customer_image to a PNG under 1MB and max 640x480, per NIA spec."""
+        import io
+        from PIL import Image
+
+        image_bytes = base64.b64decode(self.customer_image)
+        img = Image.open(io.BytesIO(image_bytes)).convert('RGB')
+        img.thumbnail((640, 480), Image.LANCZOS)
+
+        def _to_png_bytes(image):
+            buffer = io.BytesIO()
+            image.save(buffer, format='PNG', optimize=True)
+            return buffer.getvalue()
+
+        data = _to_png_bytes(img)
+        scale = 0.9
+        while len(data) > 1024 * 1024 and scale > 0.3:
+            img = img.resize(
+                (max(1, int(img.width * scale)), max(1, int(img.height * scale))),
+                Image.LANCZOS,
+            )
+            data = _to_png_bytes(img)
+            scale -= 0.1
+
+        return base64.b64encode(data).decode('utf-8')
+
+    def action_verify_nia_face(self):
+        self.ensure_one()
+        if not self.nia_pin_number:
+            raise UserError(_('Ghana Card number is required for NIA verification.'))
+        if not self.customer_image:
+            raise UserError(_('Customer image is required for NIA verification.'))
+
+        credentials = self.env['res.config.settings'].sudo().get_nia_credentials()
+        merchant_key = credentials.get('merchant_key')
+        base_url = (credentials.get('base_url') or 'https://selfie.imsgh.org:2035/skyface').rstrip('/')
+        if not merchant_key:
+            raise UserError(_('NIA merchant key is not configured. Please configure it in Settings.'))
+
+        endpoint = 'base_64/verification/kyc/face' if self.nia_verification_type == 'kyc' else 'yes_no/face'
+        url = f"{base_url}/api/v1/third-party/verification/{endpoint}"
+
+        payload = {
+            'pinNumber': self.nia_pin_number,
+            'image': self._prepare_nia_verification_image(),
+            'dataType': 'PNG',
+            'center': 'BRANCHLESS',
+            'userID': self.env.user.login,
+            'merchantKey': merchant_key,
+        }
+
+        code_messages = {
+            '00': 'Successful Verification',
+            '01': 'Unsuccessful Verification',
+            '02': 'Invalid Data',
+            '03': 'On NIA watch list (Person needs to go to NIA office to resolve issue with their registration)',
+            '04': 'Internal Server Error',
+        }
+
+        try:
+            response = requests.post(url, json=payload, timeout=60)
+            _logger.info("NIA verification response for repayment %s: %s - %s",
+                         self.unique_id, response.status_code, response.text)
+
+            if response.status_code != 200:
+                error_msg = response.text
+                try:
+                    error_data = response.json()
+                    error_msg = (error_data.get('data') or {}).get('msg') or error_data.get('msg') or error_msg
+                except ValueError:
+                    pass
+                raise UserError(_('NIA API error: %s') % error_msg)
+
+            result = response.json()
+            data = result.get('data') or {}
+            code = str(result.get('code') or data.get('code') or '')
+            verified = str(data.get('verified', '')).upper() == 'TRUE'
+
+            if code == '00' and verified:
+                status = 'verified'
+            elif code == '03':
+                status = 'watchlist'
+            else:
+                status = 'failed'
+
+            self.write({
+                'nia_verified': verified,
+                'nia_verification_status': status,
+                'nia_verification_code': code,
+                'nia_verification_message': data.get('message') or result.get('msg') or code_messages.get(code, 'Unknown response code'),
+                'nia_transaction_guid': data.get('transactionGuid'),
+                'nia_verification_response': json.dumps(data, indent=2) if data else json.dumps(result, indent=2),
+                'nia_verification_date': fields.Datetime.now(),
+            })
+
+            message = self.nia_verification_message or code_messages.get(code, 'Verification completed')
+            return {
+                'type': 'ir.actions.client',
+                'tag': 'display_notification',
+                'params': {
+                    'title': _('NIA Verification'),
+                    'message': message,
+                    'type': 'success' if status == 'verified' else 'warning',
+                    'sticky': True,
+                    'next': {'type': 'ir.actions.client', 'tag': 'reload'},
+                },
+            }
+
+        except requests.exceptions.RequestException as e:
+            _logger.error("NIA verification request error for repayment %s: %s", self.unique_id, str(e))
+            self.write({
+                'nia_verification_status': 'failed',
+                'nia_verification_message': str(e),
+                'nia_verification_date': fields.Datetime.now(),
+            })
+            return {
+                'type': 'ir.actions.client',
+                'tag': 'display_notification',
+                'params': {
+                    'title': _('NIA Verification'),
+                    'message': _('Failed to reach NIA API: %s') % str(e),
+                    'type': 'danger',
+                    'sticky': False,
+                }
+            }
+
+    def action_view_nia_response(self):
+        self.ensure_one()
+        wizard = self.env['nia.verification.wizard'].create({
+            'repayment_id': self.id,
+            'nia_verification_response': self.nia_verification_response or '',
+        })
+        return {
+            'name': _('NIA Verification Data'),
+            'type': 'ir.actions.act_window',
+            'res_model': 'nia.verification.wizard',
+            'view_mode': 'form',
+            'res_id': wizard.id,
+            'target': 'new',
+        }
 
     # Check the extensions of documents uploaded
     @api.constrains('customer_ghana_card_front', 'customer_ghana_card_back', 'guarantor_ghana_card_front', 'guarantor_ghana_card_back', 'mobile_money_statement', 'utility_bill')
@@ -1175,7 +1338,7 @@ class Repayment(models.Model):
             existing = self.env['repayment'].search([('phone_no', '=', phone_no)], limit=1)
             if existing:
                 raise ValidationError(_('Phone number %s already linked to a record in the database.') % phone_no)
-        
+
         # vals['state'] = 'progress'
         res = super(Repayment, self.with_context(skip_oppo_edit=True)).create(vals)
 
@@ -1183,6 +1346,21 @@ class Repayment(models.Model):
         
         # Check if this is an import operation
         is_import = self.env.context.get('import_file', False)
+
+        # NIA face verification must pass before the record is committed;
+        # on failure the ValidationError rolls back the whole transaction.
+        if not is_import:
+            res.action_verify_nia_face()
+            if res.nia_verification_status != 'verified':
+                raise ValidationError(_(
+                    'NIA face verification failed: %s'
+                ) % (res.nia_verification_message or _('Unknown error')))
+
+            res.message_post(
+                body=_('Verification successful'),
+                message_type='comment',
+                subtype_xmlid='mail.mt_note'
+            )
 
         # Check if Product lines price is greater than selling price BEFORE any side effects
         # total_price = sum(item.price for item in res.product_lines)

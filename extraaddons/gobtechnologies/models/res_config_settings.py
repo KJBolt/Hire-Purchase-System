@@ -70,6 +70,16 @@ class ResConfigSettings(models.TransientModel):
         config_parameter='gobtechnologies.bulkclix_sender_id'
     )
 
+    nia_merchant_key = fields.Char(
+        string='Merchant Key',
+        config_parameter='gobtechnologies.nia_merchant_key'
+    )
+    nia_base_url = fields.Char(
+        string='Base URL',
+        config_parameter='gobtechnologies.nia_base_url',
+        default='https://selfie.imsgh.org:2035/skyface'
+    )
+
 
     @api.model
     def get_values(self):
@@ -96,6 +106,10 @@ class ResConfigSettings(models.TransientModel):
             # BulkClix SMS credentials
             'bulkclix_api_key': decrypt_text(params.get_param('gobtechnologies.bulkclix_api_key', '')),
             'bulkclix_sender_id': decrypt_text(params.get_param('gobtechnologies.bulkclix_sender_id', '')),
+
+            # National Identification Authority (Selfie Verification) credentials
+            'nia_merchant_key': decrypt_text(params.get_param('gobtechnologies.nia_merchant_key', '')),
+            'nia_base_url': decrypt_text(params.get_param('gobtechnologies.nia_base_url', '')),
         })
         return res
 
@@ -163,6 +177,14 @@ class ResConfigSettings(models.TransientModel):
             'gobtechnologies.bulkclix_sender_id',
             encrypt_text(self.bulkclix_sender_id or '')
         )
+        self.env['ir.config_parameter'].sudo().set_param(
+            'gobtechnologies.nia_merchant_key',
+            encrypt_text(self.nia_merchant_key or '')
+        )
+        self.env['ir.config_parameter'].sudo().set_param(
+            'gobtechnologies.nia_base_url',
+            encrypt_text(self.nia_base_url or '')
+        )
 
     @api.model
     def get_hubtel_credentials(self):
@@ -204,4 +226,13 @@ class ResConfigSettings(models.TransientModel):
         return {
             'api_key': decrypt_text(params.get_param('gobtechnologies.bulkclix_api_key', '')),
             'sender_id': decrypt_text(params.get_param('gobtechnologies.bulkclix_sender_id', '')),
+        }
+
+    @api.model
+    def get_nia_credentials(self):
+        """Get decrypted National Identification Authority (Selfie Verification) credentials"""
+        params = self.env['ir.config_parameter'].sudo()
+        return {
+            'merchant_key': decrypt_text(params.get_param('gobtechnologies.nia_merchant_key', '')),
+            'base_url': decrypt_text(params.get_param('gobtechnologies.nia_base_url', '')),
         }

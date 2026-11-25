@@ -110,14 +110,15 @@
                     <group string="Customer Information" >
                         <group>
                             <field name="customer_name" readonly="state in ['cancel', 'paid'] or (has_deposit_payment and not is_edit_mode)" options="{'no_open': True}" />
+                            <field name="nia_pin_number" readonly="state in ['cancel', 'paid'] or (has_deposit_payment and not is_edit_mode)"/>
                             <field name="gps_location"  readonly="state in ['cancel', 'paid'] or (has_deposit_payment and not is_edit_mode)"/>
-                            <field name="start_date"  readonly="state in ['cancel', 'paid'] or (has_deposit_payment and not is_edit_mode)"/>
+                            <field name="end_date" readonly="has_deposit_payment and not is_edit_mode"/> 
                         </group>
                         <group>
                             <field name="phone_no" readonly="has_deposit_payment and not is_edit_mode"/>
                             <field name="plan_duration" readonly="has_deposit_payment and not is_edit_mode"/>
                             <!-- <field name="plan_id" domain="[('active', '=', True), ('plan_duration', '=', plan_duration)]" options="{'no_create': True}" readonly="1" force_save="1"/> -->
-                            <field name="end_date" readonly="has_deposit_payment and not is_edit_mode"/>
+                            <field name="start_date"  readonly="state in ['cancel', 'paid'] or (has_deposit_payment and not is_edit_mode)"/>
                         </group>
                     </group>
 
@@ -268,6 +269,39 @@
                                         />
                                         <field name="utility_bill_filename" readonly="1" invisible="1"/>
                                     </group>
+                                </group>
+
+                                <group string="NIA Verification">
+                                    <group>
+                                        <field name="nia_verification_type" readonly="nia_verified"/>
+                                    </group>
+                                    <group>
+                                        <button 
+                                            name="action_verify_nia_face" 
+                                            string="Click to Verify" 
+                                            class="btn-primary" 
+                                            colspan="2"
+                                            type="object"
+                                            invisible="nia_verification_status == 'verified'"
+                                        />
+                                    </group>
+
+                                    <separator string="Status"/>
+
+                                    <group>
+                                        <field name="nia_verification_date"/>
+                                        <field name="nia_transaction_guid"/>
+                                    </group>
+                                    <group>
+                                        <field name="nia_verification_status" decoration-success="nia_verified" decoration-danger="not nia_verified"/>
+                                    </group>
+
+                                    
+                                    <group>
+                                        <field name="nia_verified" invisible="1"/>
+                                        <field name="nia_verification_response" invisible="1"/>
+                                    </group>
+                                     <button name="action_view_nia_response" colspan="4" type="object" string="View Verification Data" class="btn-secondary" invisible="not nia_verification_response"/>
                                 </group>
                             </sheet>
                         </page>
