@@ -413,7 +413,7 @@ class Repayment(models.Model):
     
     # client_reference = fields.Char(string='Client Reference')
     customer_name = fields.Many2one('res.partner', string='Customer Name', required=True)
-    nia_pin_number = fields.Char(string='Ghana Card Number', required=False)
+    nia_pin_number = fields.Char(string='Ghana Card Number', placeholder="e.g. GHA-001234567-1", required=False)
     gps_location = fields.Char(string='GPS Location', required=True)
     payment_lines = fields.One2many(
         'repayment.payment.line',  # Related model
@@ -524,8 +524,8 @@ class Repayment(models.Model):
     )
 
     # Relevant documents fields
-    customer_ghana_card_front = fields.Binary(string='Customer Ghana Card Front', attachment=True, help="Upload Front Image", required=True)
-    customer_ghana_card_back = fields.Binary(string='Customer Ghana Card Back', attachment=True, help="Upload Back Image", required=True)
+    customer_ghana_card_front = fields.Binary(string='Customer Ghana Card Front', attachment=True, help="Upload Front Image", required=False)
+    customer_ghana_card_back = fields.Binary(string='Customer Ghana Card Back', attachment=True, help="Upload Back Image", required=False)
     customer_image = fields.Binary(string='Customer Image', attachment=True, help="Make sure the user's face is wide enough", required=True)
 
     
