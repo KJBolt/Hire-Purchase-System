@@ -362,6 +362,11 @@ class OppoLock(models.Model):
                 # First payment, phone already locked/expired, or lock command (payment_amount == 0)
                 # -> always start counting from now
                 deadline = now + datetime.timedelta(days=days)
+                # For grace period locks (days == 0), ensure deadline is at least 1 hour in the future
+                # to satisfy Oppo's requirement that expiredTime must be greater than current timestamp
+                if days == 0:
+                    deadline = now + datetime.timedelta(hours=1)
+                    _logger.info(f"Grace period lock: using minimum 1-hour deadline {deadline}")
 
             # Ensure deadline is at least 60 seconds ahead of the previous expired_time
             # to avoid "Cannot reuse the last configured or effective expiration time" errors.
@@ -536,6 +541,11 @@ class OppoLock(models.Model):
                     current_expired_dt.strftime('%Y-%m-%d %H:%M:%S'),
                     max_h, max_m,
                 ))
+            # Ensure new expiry is at least 1 hour in the future to satisfy Oppo's requirement
+            if new_expired_dt <= now + datetime.timedelta(hours=1):
+                new_expired_dt = now + datetime.timedelta(hours=1)
+                _logger.info(f"Decrease days: nudged expiry to minimum 1-hour deadline {new_expired_dt}")
+
             new_expired_ms = str(int(new_expired_dt.timestamp() * 1000))
             
             # Get oppo credentials
